@@ -1,0 +1,75 @@
+using BepInEx;
+using HarmonyLib;
+using UnityEngine;
+using TownOfUs;
+using Hazel;
+
+[BepInPlugin("com.yourname.tou_dance", "DanceModTOU", "1.0.0")]
+public class DanceModTOU : BaseUnityPlugin
+{
+    public static DanceModTOU Instance;
+    private bool isDancing = false;
+    private float rotationSpeed = 200f; // Speed of the dance
+
+    void Awake()
+    {
+        Instance = this;
+        Harmony harmony = new Harmony("com.yourname.tou_dance");
+        harmony.PatchAll();
+        Logger.LogInfo("DanceModTOU loaded!");
+    }
+
+    void Update()
+    {
+        if (PlayerControl.LocalPlayer == null) return;
+
+        // Toggle dance with F3
+        if (Input.GetKeyDown(KeyCode.F3))
+        {
+            isDancing = !isDancing;
+            SendDanceRPC(isDancing);
+        }
+
+        // Apply spinning if dancing
+        if (isDancing)
+        {
+            PlayerControl.LocalPlayer.transform.Rotate(0, 0, rotationSpeed * Time.deltaTime);
+        }
+    }
+
+    void SendDanceRPC(bool state)
+    {
+        if (AmongUsClient.Instance == null) return;
+
+        // Send RPC to all clients
+        MessageWriter writer = AmongUsClient.Instance.StartRpcImmediately(
+            PlayerControl.LocalPlayer.NetId,
+            (byte)200, // Unique RPC ID for this mod
+            SendOption.Reliable
+        );
+        writer.Write(state);
+        AmongUsClient.Instance.FinishRpcImmediately(writer);
+
+        // Also trigger locally
+        ReceiveDanceRPC(state);
+    }
+
+    public void ReceiveDanceRPC(bool state)
+    {
+        isDancing = state;
+    }
+
+    // Hook into PlayerControl RPC handling
+    [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.HandleRpc))]
+    class DanceRPC_Handler
+    {
+        static void Postfix(byte callId, MessageReader reader)
+        {
+            if (callId == 200)
+            {
+                bool state = reader.ReadBoolean();
+                DanceModTOU.Instance.ReceiveDanceRPC(state);
+            }
+        }
+    }
+}
